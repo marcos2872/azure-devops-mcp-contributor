@@ -16,6 +16,8 @@ export enum Domain {
   WIKI = "wiki",
   WORK = "work",
   WORK_ITEMS = "work-items",
+  TASK_AGENT = "task-agent",
+  ARTIFACTS = "artifacts",
 }
 
 export const ALL_DOMAINS = "all";

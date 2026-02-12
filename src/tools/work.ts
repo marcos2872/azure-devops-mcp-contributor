@@ -14,6 +14,9 @@ const WORK_TOOLS = {
   get_team_capacity: "work_get_team_capacity",
   update_team_capacity: "work_update_team_capacity",
   get_iteration_capacities: "work_get_iteration_capacities",
+  boards_list: "boards_list",
+  boards_get: "boards_get",
+  boards_update_column: "boards_update_column",
 };
 
 function configureWorkTools(server: McpServer, _: () => Promise<string>, connectionProvider: () => Promise<WebApi>) {
@@ -250,10 +253,10 @@ function configureWorkTools(server: McpServer, _: () => Promise<string>, connect
               ...rest,
               teamMember: member.teamMember
                 ? {
-                    displayName: member.teamMember.displayName,
-                    id: member.teamMember.id,
-                    uniqueName: member.teamMember.uniqueName,
-                  }
+                  displayName: member.teamMember.displayName,
+                  id: member.teamMember.id,
+                  uniqueName: member.teamMember.uniqueName,
+                }
                 : undefined,
             };
           }),
@@ -334,10 +337,10 @@ function configureWorkTools(server: McpServer, _: () => Promise<string>, connect
         const simplifiedResult = {
           teamMember: updatedCapacity.teamMember
             ? {
-                displayName: updatedCapacity.teamMember.displayName,
-                id: updatedCapacity.teamMember.id,
-                uniqueName: updatedCapacity.teamMember.uniqueName,
-              }
+              displayName: updatedCapacity.teamMember.displayName,
+              id: updatedCapacity.teamMember.id,
+              uniqueName: updatedCapacity.teamMember.uniqueName,
+            }
             : undefined,
           activities: updatedCapacity.activities,
           daysOff: updatedCapacity.daysOff,
@@ -382,6 +385,118 @@ function configureWorkTools(server: McpServer, _: () => Promise<string>, connect
 
         return {
           content: [{ type: "text", text: `Error getting iteration capacities: ${errorMessage}` }],
+          isError: true,
+        };
+      }
+    }
+  );
+
+  server.tool(
+    WORK_TOOLS.boards_list,
+    "List boards for a specific project and team.",
+    {
+      project: z.string().describe("The name or ID of the Azure DevOps project."),
+      team: z.string().describe("The name or ID of the Azure DevOps team."),
+    },
+    async ({ project, team }) => {
+      try {
+        const connection = await connectionProvider();
+        const workApi = await connection.getWorkApi();
+        const teamContext = { project, team };
+
+        const boards = await workApi.getBoards(teamContext);
+
+        if (!boards || boards.length === 0) {
+          return { content: [{ type: "text", text: "No boards found" }], isError: true };
+        }
+
+        return {
+          content: [{ type: "text", text: JSON.stringify(boards, null, 2) }],
+        };
+      } catch (error) {
+        const errorMessage = error instanceof Error ? error.message : "Unknown error occurred";
+        return {
+          content: [{ type: "text", text: `Error fetching boards: ${errorMessage}` }],
+          isError: true,
+        };
+      }
+    }
+  );
+
+  server.tool(
+    WORK_TOOLS.boards_get,
+    "Get details of a specific board (columns, rows, cards) by its ID or Name.",
+    {
+      project: z.string().describe("The name or ID of the Azure DevOps project."),
+      team: z.string().describe("The name or ID of the Azure DevOps team."),
+      id: z.string().describe("The unique identifier (ID) or name of the board."),
+    },
+    async ({ project, team, id }) => {
+      try {
+        const connection = await connectionProvider();
+        const workApi = await connection.getWorkApi();
+        const teamContext = { project, team };
+
+        const board = await workApi.getBoard(teamContext, id);
+
+        if (!board) {
+          return { content: [{ type: "text", text: "Board not found" }], isError: true };
+        }
+
+        return {
+          content: [{ type: "text", text: JSON.stringify(board, null, 2) }],
+        };
+      } catch (error) {
+        const errorMessage = error instanceof Error ? error.message : "Unknown error occurred";
+        return {
+          content: [{ type: "text", text: `Error fetching board details: ${errorMessage}` }],
+          isError: true,
+        };
+      }
+    }
+  );
+
+  server.tool(
+    WORK_TOOLS.boards_update_column,
+    "Update the column (state) of a work item on a specific board.",
+    {
+      project: z.string().describe("The name or ID of the Azure DevOps project."),
+      team: z.string().describe("The name or ID of the Azure DevOps team."),
+      board: z.string().describe("The unique identifier (ID) or name of the board."),
+      workItemId: z.number().describe("The ID of the work item to move."),
+      newColumn: z.string().describe("The name of the target column."),
+      newRow: z.string().optional().describe("The name of the target row (swimlane). Optional."),
+    },
+    async ({ project, team, board, workItemId, newColumn, newRow }) => {
+      try {
+        const connection = await connectionProvider();
+        const witApi = await connection.getWorkItemTrackingApi();
+
+        const patchDocument = [
+          {
+            op: "add",
+            path: "/fields/System.BoardColumn",
+            value: newColumn,
+          },
+        ];
+
+        if (newRow) {
+          patchDocument.push({
+            op: "add",
+            path: "/fields/System.BoardLane",
+            value: newRow,
+          });
+        }
+
+        const result = await witApi.updateWorkItem({}, patchDocument, workItemId, project);
+
+        return {
+          content: [{ type: "text", text: `Successfully moved work item ${workItemId} to column '${newColumn}'${newRow ? ` and row '${newRow}'` : ''} on board '${board}'.` }],
+        };
+      } catch (error) {
+        const errorMessage = error instanceof Error ? error.message : "Unknown error occurred";
+        return {
+          content: [{ type: "text", text: `Error updating card column: ${errorMessage}` }],
           isError: true,
         };
       }

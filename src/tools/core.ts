@@ -13,6 +13,7 @@ const CORE_TOOLS = {
   list_project_teams: "core_list_project_teams",
   list_projects: "core_list_projects",
   get_identity_ids: "core_get_identity_ids",
+  list_team_members: "core_list_team_members",
 };
 
 function filterProjectsByName(projects: ProjectInfo[], projectNameFilter: string): ProjectInfo[] {
@@ -120,6 +121,46 @@ function configureCoreTools(server: McpServer, tokenProvider: () => Promise<stri
 
         return {
           content: [{ type: "text", text: `Error fetching identities: ${errorMessage}` }],
+          isError: true,
+        };
+      }
+    }
+  );
+
+  server.tool(
+    CORE_TOOLS.list_team_members,
+    "List members of a specific team.",
+    {
+      project: z.string().describe("The name or ID of the Azure DevOps project."),
+      team: z.string().describe("The name or ID of the Azure DevOps team."),
+      top: z.number().optional().describe("The maximum number of members to return. Defaults to 100."),
+      skip: z.number().optional().describe("The number of members to skip for pagination. Defaults to 0."),
+    },
+    async ({ project, team, top, skip }) => {
+      try {
+        const connection = await connectionProvider();
+        const coreApi = await connection.getCoreApi();
+
+        const members = await coreApi.getTeamMembersWithExtendedProperties(project, team, top, skip);
+
+        if (!members) {
+          return { content: [{ type: "text", text: "No team members found" }], isError: true };
+        }
+
+        const simplifiedMembers = members.map((m) => ({
+          id: m.identity?.id,
+          displayName: m.identity?.displayName,
+          uniqueName: m.identity?.uniqueName,
+          isTeamAdmin: m.isTeamAdmin,
+        }));
+
+        return {
+          content: [{ type: "text", text: JSON.stringify(simplifiedMembers, null, 2) }],
+        };
+      } catch (error) {
+        const errorMessage = error instanceof Error ? error.message : "Unknown error occurred";
+        return {
+          content: [{ type: "text", text: `Error fetching team members: ${errorMessage}` }],
           isError: true,
         };
       }
